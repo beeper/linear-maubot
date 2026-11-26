@@ -205,7 +205,9 @@ class LinearClient:
         self.own_id = user.id
         return user
 
-    async def get_user(self, user_id: UUID) -> User:
+    async def get_user(self, user_id: UUID) -> User | None:
+        if not user_id:
+            return None
         try:
             return self._user_cache[user_id]
         except KeyError:

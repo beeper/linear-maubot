@@ -182,11 +182,17 @@ class IssueSummary(IssueMeta):
 class IssueLabels(MinimalIssue):
     label_ids: Optional[List[UUID]] = field(json="labelIds", default=None)
 
+@dataclass
+class BotActor(SerializableAttrs):
+    id: str
+    type: str = ""
+    name: str = ""
+
 @dataclass(kw_only=True)
 class Issue(MinimalIssue, SerializableAttrs, LinearEventData):
     number: int
     description: Optional[str] = None
-    creator_id: UUID = field(json="creatorId")
+    creator_id: Optional[UUID] = field(json="creatorId", default=None)
     created_at: LinearDateTime = field(json="createdAt")
     updated_at: LinearDateTime = field(json="updatedAt")
     team_id: UUID = field(json="teamId")
@@ -214,6 +220,7 @@ class Issue(MinimalIssue, SerializableAttrs, LinearEventData):
     board_order: int = field(json="boardOrder", default=0)
     previous_identifiers: List[str] = field(json="previousIdentifiers", factory=lambda: [])
     trashed: bool = False
+    bot_actor: BotActor = field(json="botActor", default=None)
 
     async def get_meta(self, client: 'LinearClient') -> Dict[str, Any]:
         return {

@@ -5,7 +5,9 @@
 {% set rageshake = False %}
 {% endif %}
 {% if rageshake %}<details><summary>{% endif %}
-<a href="{{ creator.url }}">{{ creator.display_name }}</a> created
+{% if creator %}<a href="{{ creator.url }}">{{ creator.display_name }}</a> created
+{% elif data.bot_actor %}{{ data.bot_actor.name }} created
+{% else %}Unknown user created{% endif %}
 issue <a href="{{ url }}">{{ data.team.key }}-{{ data.number }}</a>: {{ data.title|e }}
 {% if rageshake %}</summary>{% endif %}
 {% if data.description %}
