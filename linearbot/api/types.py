@@ -137,8 +137,8 @@ class LinearEventData:
 class LabelEvent(MinimalLabel, SerializableAttrs, LinearEventData):
     created_at: LinearDateTime = field(json="createdAt")
     updated_at: LinearDateTime = field(json="updatedAt")
-    team_id: UUID = field(json="teamId")
     creator_id: UUID = field(json="creatorId")
+    team_id: Optional[UUID] = field(json="teamId", default=None)
 
 
 @dataclass
