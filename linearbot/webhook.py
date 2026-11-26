@@ -26,7 +26,7 @@ class LinearWebhook:
     secret: str
     task_list: List[asyncio.Task]
     joined_rooms: Set[RoomID]
-    handled_webhooks: Set[UUID]
+    handled_webhooks: Set[str]
     ignore_uuids: Set[UUID]
     messages: TemplateManager
     release_label_ids: Set[UUID]
@@ -189,11 +189,12 @@ class LinearWebhook:
             self.log.debug(f"Ignoring delivery {delivery_id} with bad JSON: {e}")
             return Response(status=406, text="400: Bad Request\nBody is not valid JSON\n",
                             headers={"Accept": "application/json"})
-        if delivery_id in self.handled_webhooks:
-            self.log.debug(f"Ignoring duplicate delivery {delivery_id}")
+        delivery_id_merged = f"{delivery_id}/{room_id}"
+        if delivery_id_merged in self.handled_webhooks:
+            self.log.debug(f"Ignoring duplicate delivery {delivery_id_merged}")
             return Response(status=200, text="200: OK\n"
                                              "Delivery ID was already handled, webhook ignored.\n")
-        self.handled_webhooks.add(delivery_id)
+        self.handled_webhooks.add(delivery_id_merged)
         self.log.trace("Webhook content: %s", body)
         try:
             evt = LinearEvent.deserialize(body)
