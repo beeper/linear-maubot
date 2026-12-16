@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 
+from aiohttp import ClientSession, ClientTimeout
 from aiohttp.web import Request, Response
 import attr
 
@@ -18,6 +19,15 @@ from .util.template import TemplateManager, TemplateNotFound, TemplateUtil
 if TYPE_CHECKING:
     from .bot import LinearBot
 
+LINEAR_IPS_URL = "https://linear.app/.well-known/appspecific/app.linear.ips.json"
+# Fallback copy of Linear's published outbound IPs (https://linear.app/docs/security), Dec 2026
+DEFAULT_LINEAR_IPS = frozenset({
+    "34.134.222.122", "34.140.253.14", "34.185.239.137", "34.186.126.124", "34.38.87.206",
+    "34.48.40.158", "34.60.255.158", "34.62.119.29", "35.196.141.51", "35.222.25.142",
+    "35.231.147.226", "35.236.218.67", "35.243.134.228", "35.246.206.27", "35.246.210.220",
+})
+LINEAR_IPS_REFRESH_INTERVAL = 6 * 60 * 60
+
 spaces = re.compile(" +")
 space = " "
 
@@ -30,6 +40,8 @@ class LinearWebhook:
     ignore_uuids: Set[UUID]
     messages: TemplateManager
     release_label_ids: Set[UUID]
+    linear_ips: Set[str]
+    _ip_refresh_task: Optional[asyncio.Task]
 
     # templates: TemplateManager
 
@@ -41,15 +53,39 @@ class LinearWebhook:
         self.handled_webhooks = set()
         self.ignore_uuids = set()
         self.release_label_ids = set()
+        self.linear_ips = set(DEFAULT_LINEAR_IPS)
+        self._ip_refresh_task = None
 
         self.messages = TemplateManager(self.bot.loader, "templates/messages")
         # self.templates = TemplateManager(self.bot.loader, "templates/mixins")
 
     async def start(self) -> 'LinearWebhook':
         self.joined_rooms = set(await self.bot.client.get_joined_rooms())
+        self._ip_refresh_task = asyncio.create_task(self._refresh_linear_ips_loop())
         return self
 
+    async def _fetch_linear_ips(self) -> None:
+        async with ClientSession(timeout=ClientTimeout(total=30)) as sess:
+            async with sess.get(LINEAR_IPS_URL) as resp:
+                resp.raise_for_status()
+                data = await resp.json(content_type=None)
+        ips = {ip.split("/", 1)[0] for ip in data.get("ips", []) if isinstance(ip, str)}
+        if ips:
+            # Never drop the fallback IPs, so a bad fetch can't lock Linear out
+            self.linear_ips = ips | DEFAULT_LINEAR_IPS
+            self.log.debug(f"Loaded {len(self.linear_ips)} Linear source IPs")
+
+    async def _refresh_linear_ips_loop(self) -> None:
+        while True:
+            try:
+                await self._fetch_linear_ips()
+            except Exception:
+                self.log.warning("Failed to refresh Linear source IPs", exc_info=True)
+            await asyncio.sleep(LINEAR_IPS_REFRESH_INTERVAL)
+
     async def stop(self) -> None:
+        if self._ip_refresh_task:
+            self._ip_refresh_task.cancel()
         if self.task_list:
             await asyncio.wait(self.task_list, timeout=1)
 
@@ -151,7 +187,7 @@ class LinearWebhook:
 
     @web.post("/webhooks")
     async def webhook(self, request: Request) -> Response:
-        if request.headers["X-Forwarded-For"] not in ("35.231.147.226", "35.243.134.228"):
+        if request.headers.get("X-Forwarded-For") not in self.linear_ips:
             return Response(status=401, text="401: Unauthorized\nUnrecognized source IP\n")
         if request.url.query.get("secret") != self.secret:
             return Response(status=401, text="401: Unauthorized\n"
